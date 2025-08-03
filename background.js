@@ -1,55 +1,44 @@
-function createdMenuItem(n) {
-	if (browser.runtime.lastError) {
-		console.log(`Error: ${browser.runtime.lastError}`);
-	}
-}
-const menuItem = {
-	id: "copy_url",
-	title: browser.i18n.getMessage("contextItemTitle"),
-	contexts: ["tab"],
-};
-browser.contextMenus.create(menuItem, createdMenuItem);
+// background.js
 
-function copyUrl(sender, tabs) {
-	const urls = tabs.map((tab) => {
-		return tab.url;
-	});
-	if (urls.length > 0) {
-		urls_str = urls.join("\n");
-		navigator.clipboard.writeText(urls_str);
-	}
-}
-
-const tabsQuery = { currentWindow: true, highlighted: true };
-
-browser.contextMenus.onClicked.addListener(function (info, sender) {
-	const querying = browser.tabs.query(tabsQuery);
-	querying.then(copyUrl.bind(null, sender));
+browser.contextMenus.create({
+	id: "copy-active-url",
+	title: "Copy Active URL",
+	contexts: ["tab"]
 });
 
-// supports Tree Style Tab's fake context menu
-// https://addons.mozilla.org/firefox/addon/tree-style-tab/
-function registerToTST() {
-	browser.runtime
-		.sendMessage("treestyletab@piro.sakura.ne.jp", {
-			type: "fake-contextMenu-create",
-			params: menuItem,
-		})
-		.then(createdMenuItem, createdMenuItem);
-}
-browser.runtime.onMessageExternal.addListener((message, sender) => {
-	switch (sender.id) {
-		case "treestyletab@piro.sakura.ne.jp":
-			switch (message.type) {
-				case "ready":
-					registerToTST();
-					return;
-				case "fake-contextMenu-click":
-					browser.tabs
-						.query(tabsQuery)
-						.then((tabs) => copyUrl(message.tab, tabs));
-					return;
-			}
+browser.contextMenus.create({
+	id: "copy-urls",
+	title: "Copy Marked URLs",
+	contexts: ["tab"]
+});
+
+browser.contextMenus.onClicked.addListener(async (info, tab) => {
+	const storedData = await browser.storage.local.get(["templates", "activeTemplate"]);
+	const activeTemplate = storedData.activeTemplate;
+	const templates = storedData.templates || {};
+
+	let prefix = "";
+	let suffix = "";
+
+	if (activeTemplate && templates[activeTemplate]) {
+		prefix = templates[activeTemplate].prefix || "";
+		suffix = templates[activeTemplate].suffix || "";
+	}
+
+	if (info.menuItemId === "copy-urls") {
+		const tabs = await browser.tabs.query({currentWindow: true, highlighted: true});
+		const urls = tabs.map(t => t.url);
+
+		let output = prefix ? `${prefix}\n` : '';
+		output += urls.map(url => `${url}${suffix}`).join("\n");
+		console.log("Marked URLs copied");
+
+		await navigator.clipboard.writeText(output);
+	}
+	else if (info.menuItemId === "copy-active-url") {
+		const activeTab = await browser.tabs.get(tab.id);
+		const output = `${prefix ? prefix + '\n' : ''}${activeTab.url}${suffix}`;
+		await navigator.clipboard.writeText(output);
+		console.log("Active URL copied");
 	}
 });
-registerToTST();
